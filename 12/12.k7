@@ -1,0 +1,436 @@
+import "linux"
+import "ctypes"
+import "memory"
+import "io"
+
+%define inc dup ! 1 + := %end
+%define dec dup ! 1 - := %end
+%define as_char (8)> %end
+%define sizeof(int) 8 %end
+
+func file_path_to_memory_pointer ( file_path char ptr ) # => Str
+    var fd int in
+    var file_stat stat in
+    alloc buffer 256 end
+
+    @fd file_path open_file :=
+    fd buffer get_fstat
+    256 buffer @file_stat memcopy
+
+    file_stat.st_size # len
+    LINUX_mmap file_path file_stat.st_size PROT_READ MAP_PRIVATE fd 0 sys6 # addr
+end
+
+func chomp_line ( s.len int , s.addr ptr )
+    var line.len int in @line.len 0 :=
+    while 
+        s.addr line.len + as_char '\n' != 
+        s.addr line.len + as_char   0  != and 
+    do
+        @line.len inc
+    done
+    line.len s.addr
+end
+
+func chomp_word ( s.len int , s.addr char ptr )
+    var word.len int in @word.len 0 :=
+    while 
+        s.addr word.len + as_char ' '  != 
+        s.addr word.len + as_char '\n' != and
+        s.addr word.len + as_char   0  != and 
+    do
+        @word.len inc
+    done
+    word.len s.addr
+end
+
+func trim ( word.len int , word.addr char ptr )
+
+    var i int in @i 0 :=
+    while word.addr i + as_char ' ' = word.addr i + as_char '\n' = or word.len 0 > and do
+        @word.len dec
+        @word.addr inc
+        @i inc
+    done
+    
+    var i int in @i word.len 1 - :=
+    while word.addr i + as_char ' ' = word.addr i + as_char '\n' = or word.len 0 > and do
+        @word.len dec
+        @i dec
+    done
+
+    word.len word.addr
+end
+
+func is_integer ( n.len int , n.addr char ptr )
+    while n.len 0 > do
+        @n.len dec
+        if 
+            '0' n.addr n.len + as_char <=
+            n.addr n.len + as_char '9' <= and not
+        then
+            false
+            return
+        end
+    done
+    true
+end
+
+func parse_input ( input.len int , input.addr char ptr )
+
+    var line.addr char ptr in
+    var line.len int in
+    var word.addr char ptr in
+    var word.len int in
+
+    # process each line...
+    while input.len 0 > do
+        input.len input.addr chomp_line @line.addr =: @line.len =:
+        
+        if line.len 0 = then break end
+        
+        @input.addr input.addr line.len + 1 + :=
+        @input.len  input.len  line.len - :=
+        
+            line.len line.addr sum_all_numbers
+            "Part 1: " print put "\n" print
+            
+            line.len line.addr sum_all_numbers_part2
+            "Part 2: " print put "\n" print
+            0 exit
+
+            if line.addr as_char '\n' = then
+                @line.addr inc
+                @line.len dec
+                break
+            end
+    done
+end
+
+func is_digit ( c char )
+    if '0' c <= c '9' <= and then true else false end
+end
+
+func sum_all_numbers ( line.len int , line.addr char ptr )
+
+    var current_number.addr char ptr in
+    var current_number.len       int in
+
+    var sum int in @sum 0 :=
+
+    var i int in @i 0 :=
+    var c char in
+    var next_c char in
+
+    while i line.len < do
+
+        @c line.addr i + as_char :=
+
+        if i 1 + line.len < then
+            @next_c line.addr i + 1 + as_char :=
+        end
+
+        if 
+            c '-' = 
+            next_c is_digit and 
+            c      is_digit or 
+        then
+            if c '-' = then
+                # negative number
+                @i inc
+            end
+
+            @current_number.addr line.addr i + :=
+            @current_number.len 0 :=
+            
+            while line.addr i + as_char is_digit do
+                @i inc
+                @current_number.len inc
+            done
+
+            @sum sum current_number.len current_number.addr str_to_int
+            if c '-' = then
+                # negative number
+                -
+            else
+                +
+            end
+            :=
+
+        end
+
+        @i inc
+    done
+    sum
+end
+
+func count_in_array ( line.len int , line.addr char ptr ) # returns sum and length to jump
+    var sum int in @sum 0 :=
+    var current_number.addr char ptr in
+    var current_number.len       int in
+
+    var c   char in
+    var i    int in @i 1 := # ignore first '{'
+
+    while i line.len < do
+
+        @c line.addr i + as_char :=
+
+        if c '[' = then
+            line.len i - line.addr i + count_in_array
+            i   + @i   =:
+            sum + @sum =:
+
+        elif c ']' = then
+            break
+
+        elif c '{' = then
+
+            line.len i - line.addr i + count_in_object
+            i   + @i   =:
+            sum + @sum =:
+
+            if c line.addr i + as_char '}' != then
+                c line.addr i + as_char put
+                "expected closing '}'" print 1 exit
+            end
+
+        elif c '}' = then
+            line.len line.addr i + print
+            "unreaaachable" print 1 exit
+        elif 
+            c '-' = 
+            line.addr i + 1 + as_char is_digit and 
+            c      is_digit or 
+        then
+            if c '-' = then
+                # negative number
+                @i inc
+            end
+
+            @current_number.addr line.addr i + :=
+            @current_number.len 0 :=
+            
+            while line.addr i + as_char is_digit do
+                @i inc
+                @current_number.len inc
+            done
+            @i dec
+
+            @sum sum current_number.len current_number.addr str_to_int
+
+            if c '-' = then
+                # negative number
+                -
+            else
+                +
+            end
+            :=
+        end
+        @i inc
+    done
+
+    if line.addr i + as_char ']' != then
+        line.addr i + as_char put " " print
+        "needs a closing ]" print 1 exit
+    end
+    
+    sum i
+end
+
+func count_in_object ( line.len int , line.addr char ptr ) # returns sum and length to jump
+    var sum int in @sum 0 :=
+    var current_number.addr char ptr in
+    var current_number.len       int in
+
+    var in_array bool in @in_array false :=
+
+    var c   char in
+    var i    int in @i 1 := # ignore first '{'
+
+    while i line.len < do
+
+        @c line.addr i + as_char :=
+
+        if c '{' = then
+            line.len i - line.addr i + count_in_object
+            i   + @i   =:
+            sum + @sum =:
+
+        elif c '}' = then
+            break
+
+        elif c '[' = then
+
+            line.len i - line.addr i + count_in_array
+            i   + @i   =:
+            sum + @sum =:
+
+            if c line.addr i + as_char ']' != then
+                c line.addr i + as_char put
+                "expected closing ']'" print 1 exit
+            end
+
+
+        elif c ']' = then
+            line.len line.addr i + print
+            "unreaaachable" print 1 exit
+
+        elif c 'r' = then
+
+            if i 2 + line.len < then
+                if line.addr i + 1 + as_char 'e' = line.addr i + 2 + as_char 'd' = and then
+
+                    @sum 0 :=
+                    var nest int in @nest 1 :=
+                    while nest 0 > do
+                        @i inc
+                        @c line.addr i + as_char :=
+                        if c '}' = then @nest dec elif c '{' = then @nest inc end
+                    done
+                    #@i dec
+                    break
+
+                end
+            end
+
+        elif 
+            c '-' = 
+            line.addr i + 1 + as_char is_digit and 
+            c      is_digit or 
+        then
+            if c '-' = then
+                # negative number
+                @i inc
+            end
+
+            @current_number.addr line.addr i + :=
+            @current_number.len 0 :=
+            
+            while line.addr i + as_char is_digit do
+                @i inc
+                @current_number.len inc
+            done
+            @i dec
+
+            if nest 0 = then
+                @sum sum current_number.len current_number.addr str_to_int
+            else
+                @sum sum current_number.len current_number.addr str_to_int
+            end
+
+            if c '-' = then
+                # negative number
+                -
+            else
+                +
+            end
+            :=
+        end
+        @i inc
+    done
+
+    if line.addr i + as_char '}' != then
+        line.addr i + as_char put " " print
+        "needs a closing }" print 1 exit
+    end
+    
+    sum i
+end
+
+func sum_all_numbers_part2 ( line.len int , line.addr char ptr )
+
+    var current_number.addr char ptr in
+    var current_number.len       int in
+
+    var sum int in @sum 0 :=
+
+    var i int in @i 0 :=
+    var c char in
+    var next_c char in
+
+    # {1,2,{"red",4}}
+    while i line.len < do
+
+        @c line.addr i + as_char :=
+
+        if i 1 + line.len < then
+            @next_c line.addr i + 1 + as_char :=
+        end
+
+        if c '{' = then
+
+            line.len i - line.addr i + count_in_object
+            i   + @i   =:
+            sum + @sum =:
+
+            if c line.addr i + as_char '}' != then
+                c line.addr i + as_char put
+                "expected closing '}'" print 1 exit
+            end
+
+
+        elif c '}' = then
+            line.len line.addr i + print
+            "unreaaachable" print 1 exit
+        
+        elif c '[' = then
+
+            line.len i - line.addr i + count_in_array
+            i   + @i   =:
+            sum + @sum =:
+
+            if c line.addr i + as_char ']' != then
+                c line.addr i + as_char put
+                "expected closing ']'" print 1 exit
+            end
+
+
+        elif c ']' = then
+            line.len line.addr i + print
+            "unreaaachable" print 1 exit
+
+        elif 
+            c '-' = 
+            next_c is_digit and 
+            c      is_digit or 
+        then
+            if c '-' = then
+                # negative number
+                @i inc
+            end
+
+            @current_number.addr line.addr i + :=
+            @current_number.len 0 :=
+            
+            while line.addr i + as_char is_digit do
+                @i inc
+                @current_number.len inc
+            done
+            @i dec
+
+            @sum sum current_number.len current_number.addr str_to_int
+
+            if c '-' = then
+                # negative number
+                -
+            else
+                +
+            end
+            :=
+
+        end
+
+        @i inc
+    done
+
+    sum
+end
+
+var input.addr char ptr in
+var input.len  int in
+     "../inputs/12.txt" swap drop file_path_to_memory_pointer 
+     #"../inputs/sample-12.txt"  swap drop file_path_to_memory_pointer 
+     @input.addr =: @input.len =:
+
+input.len input.addr parse_input

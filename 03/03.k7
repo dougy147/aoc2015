@@ -1,0 +1,171 @@
+import "linux"
+import "ctypes"
+import "memory"
+import "io"
+
+%define inc dup ! 1 + := %end
+%define dec dup ! 1 - := %end
+%define as_char (8)>     %end
+%define sizeof(int) 8    %end
+%define println print "\n" print %end
+%define putln   put   "\n" print %end
+
+func file_path_to_memory_pointer ( file_path char ptr ) # => Str
+    var fd int in
+    var file_stat stat in
+    alloc buffer 256 end
+
+    @fd file_path open_file :=
+        fd buffer get_fstat
+
+    if fd 0 < then "could not open file: " print file_path str_len file_path println 1 exit end
+
+    256 buffer @file_stat memcopy
+
+    file_stat.st_size # len
+    LINUX_mmap file_path file_stat.st_size PROT_READ MAP_PRIVATE fd 0 sys6 # addr
+end
+
+func array_allocate ( nb_elems int , elem_size int )
+    LINUX_mmap 0 elem_size nb_elems * PROT_READ PROT_WRITE | MAP_PRIVATE MAP_ANONYMOUS | 0 1 - 0 sys6 # addr
+    if dup 0 < then "error allocating array" print 1 exit end
+end
+
+var input.addr char ptr in
+var input.len  int in
+     "../inputs/03.txt" swap drop file_path_to_memory_pointer 
+     #"../inputs/sample-03.txt"  swap drop file_path_to_memory_pointer 
+     @input.addr =: @input.len =:
+
+struct House_Coordinates
+    field row int end
+    field col int end
+end
+
+%define sizeof(House_Coordinates) 16 %end
+var Houses_Coordinates[] ptr in @Houses_Coordinates[] 10000 sizeof(House_Coordinates) array_allocate :=
+var Houses_Coordinates[].count int in @Houses_Coordinates[].count 0 :=
+
+func cache_part1 ( row int , col int )
+    var house House_Coordinates in
+        @house.row row :=
+        @house.col col :=
+    sizeof(House_Coordinates) @house Houses_Coordinates[].count sizeof(House_Coordinates) * Houses_Coordinates[] + memcopy
+    @Houses_Coordinates[].count inc
+end
+
+func already_visited_part1 ( row int , col int )
+    var i int in @i 0 :=
+    var house House_Coordinates in
+    while i Houses_Coordinates[].count < do
+        sizeof(House_Coordinates) i sizeof(House_Coordinates) * Houses_Coordinates[] + @house memcopy
+        if house.row row = house.col col = and then
+            true
+            return
+        end
+        @i inc
+    done
+    false
+end
+
+func part1
+    var i int in @i 0 :=
+
+    var visited_houses int in @visited_houses 0 :=
+
+    var current_row int in @current_row 0 :=
+    var current_col int in @current_col 0 :=
+
+    while i input.len < do
+
+        if input.addr i + as_char '^' = then
+            @current_row dec
+        elif input.addr i + as_char '>' = then
+            @current_col inc
+        elif input.addr i + as_char '<' = then
+            @current_col dec
+        elif input.addr i + as_char 'v' = then
+            @current_row inc
+        end
+        
+        if current_row current_col already_visited_part1 not then
+            @visited_houses inc
+            current_row current_col cache_part1
+        end
+
+        @i inc
+    done
+
+    visited_houses
+end
+
+func part2
+    
+    @Houses_Coordinates[].count 0 :=
+
+    var i int in 
+
+    var visited_houses int in @visited_houses 0 :=
+
+    var current_row int in 
+    var current_col int in 
+
+    # santa
+    @current_row 0 :=
+    @current_col 0 :=
+    @i 0 :=
+    while i input.len < do
+
+        if input.addr i + as_char '^' = then
+            @current_row dec
+        elif input.addr i + as_char '>' = then
+            @current_col inc
+        elif input.addr i + as_char '<' = then
+            @current_col dec
+        elif input.addr i + as_char 'v' = then
+            @current_row inc
+        end
+        
+        if current_row current_col already_visited_part1 not then
+            @visited_houses inc
+            current_row current_col cache_part1
+        end
+
+        @i i 2 + :=
+    done
+    
+    # robot
+    @current_row 0 :=
+    @current_col 0 :=
+    @i 1 :=
+    while i input.len < do
+
+        if input.addr i + as_char '^' = then
+            @current_row dec
+        elif input.addr i + as_char '>' = then
+            @current_col inc
+        elif input.addr i + as_char '<' = then
+            @current_col dec
+        elif input.addr i + as_char 'v' = then
+            @current_row inc
+        end
+        
+        if current_row current_col already_visited_part1 not then
+            @visited_houses inc
+            current_row current_col cache_part1
+        end
+
+        @i i 2 + :=
+    done
+
+    visited_houses
+end
+
+var part1_res int in
+var part2_res int in
+
+@part1_res part1 :=
+@part2_res part2 :=
+
+"Part 1: " print part1_res put "\n" print
+"Part 2: " print part2_res put "\n" print

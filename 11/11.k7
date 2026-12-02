@@ -1,0 +1,228 @@
+import "linux"
+import "ctypes"
+import "memory"
+import "io"
+
+%define inc dup ! 1 + := %end
+%define dec dup ! 1 - := %end
+%define as_char (8)> %end
+%define sizeof(int) 8 %end
+
+func file_path_to_memory_pointer ( file_path char ptr ) # => Str
+    var fd int in
+    var file_stat stat in
+    alloc buffer 256 end
+
+    @fd file_path open_file :=
+    fd buffer get_fstat
+    256 buffer @file_stat memcopy
+
+    file_stat.st_size # len
+    LINUX_mmap file_path file_stat.st_size PROT_READ MAP_PRIVATE fd 0 sys6 # addr
+end
+
+func chomp_line ( s.len int , s.addr ptr )
+    var line.len int in @line.len 0 :=
+    while 
+        s.addr line.len + as_char '\n' != 
+        s.addr line.len + as_char   0  != and 
+    do
+        @line.len inc
+    done
+    line.len s.addr
+end
+
+func chomp_word ( s.len int , s.addr char ptr )
+    var word.len int in @word.len 0 :=
+    while 
+        s.addr word.len + as_char ' '  != 
+        s.addr word.len + as_char '\n' != and
+        s.addr word.len + as_char   0  != and 
+    do
+        @word.len inc
+    done
+    word.len s.addr
+end
+
+func trim ( word.len int , word.addr char ptr )
+
+    var i int in @i 0 :=
+    while word.addr i + as_char ' ' = word.addr i + as_char '\n' = or word.len 0 > and do
+        @word.len dec
+        @word.addr inc
+        @i inc
+    done
+    
+    var i int in @i word.len 1 - :=
+    while word.addr i + as_char ' ' = word.addr i + as_char '\n' = or word.len 0 > and do
+        @word.len dec
+        @i dec
+    done
+
+    word.len word.addr
+end
+
+func is_integer ( n.len int , n.addr char ptr )
+    while n.len 0 > do
+        @n.len dec
+        if 
+            '0' n.addr n.len + as_char <=
+            n.addr n.len + as_char '9' <= and not
+        then
+            false
+            return
+        end
+    done
+    true
+end
+
+func parse_input ( input.len int , input.addr char ptr )
+
+    var line.addr char ptr in
+    var line.len int in
+    var word.addr char ptr in
+    var word.len int in
+
+    # process each line...
+    while input.len 0 > do
+        input.len input.addr chomp_line @line.addr =: @line.len =:
+        
+        if line.len 0 = then break end
+        
+        @input.addr input.addr line.len + 1 + :=
+        @input.len  input.len  line.len - :=
+        
+        # process each word...
+        while line.len 0 > do
+
+            line.len line.addr trim       @line.addr =: @line.len =:
+            line.len line.addr chomp_word @word.addr =: @word.len =:
+
+            @line.addr line.addr word.len + 1 + :=
+            @line.len  line.len  word.len - :=
+
+            if word.len 0 = then 
+                break 
+            end
+
+            word.len word.addr increment_password
+                    @word.addr =:
+                    @word.len  =:
+
+            while word.len word.addr is_valid_password not do
+                word.len word.addr increment_password
+                    @word.addr =:
+                    @word.len  =:
+            done
+
+            "Part 1: " print word.len word.addr print "\n" print
+
+            word.len word.addr increment_password
+                    @word.addr =:
+                    @word.len  =:
+
+            while word.len word.addr is_valid_password not do
+                word.len word.addr increment_password
+                    @word.addr =:
+                    @word.len  =:
+            done
+            "Part 2: " print word.len word.addr print "\n" print
+
+            if line.addr as_char '\n' = then
+                @line.addr inc
+                @line.len dec
+                break
+            end
+        done
+    done
+end
+
+func increment_password ( p.len int , p.addr char ptr )
+    #alloc new_password p.len end
+    var new_password ptr in
+        @new_password LINUX_mmap 0 p.len PROT_READ PROT_WRITE | MAP_PRIVATE MAP_ANONYMOUS | 0 1 - 0 sys6 :=
+    p.len p.addr new_password memcopy
+
+    var carry_left bool in @carry_left true :=
+    var index int in @index 0 :=
+
+    # zzzzzzzz
+    # ^
+
+    var c char in
+    while carry_left index p.len < and do
+        @c new_password p.len + 1 - index - as_char := # char to increase
+    
+        if c 1 + 'z' > then
+            new_password p.len + 1 - index - 'a' >(8)
+        else
+            new_password p.len + 1 - index - c 1 + >(8)
+            @carry_left false :=
+        end
+
+        @index inc
+    done
+
+    p.len new_password
+end
+
+func has_increasing_three_straight ( p.len int , p.addr char ptr )
+    while p.len 2 >= do
+        var a char in @a p.addr p.len + 0 - as_char 0 + :=
+        var b char in @b p.addr p.len + 1 - as_char 1 + :=
+        var c char in @c p.addr p.len + 2 - as_char 2 + :=
+        if a b = b c = and then
+            true
+            return
+        end
+        @p.len dec
+    done
+    false
+end
+
+func has_no_forbidden_char ( p.len int , p.addr char ptr )
+    var c char in
+    while p.len 0 > do
+        @c p.addr p.len + 1 - as_char :=
+        if c 'i' = c 'o' = or c 'l' = or then
+            false
+            return
+        end
+        @p.len dec
+    done
+    true
+end
+
+func has_two_non_overlapping_pairs ( p.len int , p.addr char ptr )
+    var a char in
+    var b char in
+    var pairs_count int in @pairs_count 0 :=
+    while p.len 1 > do
+        @a p.addr p.len + 1 - as_char :=
+        @b p.addr p.len + 2 - as_char :=
+        if a b = then
+            @pairs_count inc
+            @p.len dec
+        end
+        @p.len dec
+    done
+    if pairs_count 2 >= then
+        true
+    else
+        false
+    end
+end
+
+func is_valid_password ( p.len int , p.addr char ptr )
+    p.len p.addr has_increasing_three_straight
+    p.len p.addr has_no_forbidden_char         and
+    p.len p.addr has_two_non_overlapping_pairs and
+end
+
+var input.addr char ptr in
+var input.len  int in
+     "../inputs/11.txt" swap drop file_path_to_memory_pointer 
+     #"../inputs/sample-11.txt"  swap drop file_path_to_memory_pointer 
+     @input.addr =: @input.len =:
+
+input.len input.addr parse_input

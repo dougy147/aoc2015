@@ -1,0 +1,184 @@
+import "linux"
+import "ctypes"
+import "memory"
+
+%define inc dup ! 1 + := %end
+%define (addr) swap drop %end
+%define (len) drop %end
+%define as_char (8)> %end
+
+%define (Str):=    rot dup 8 + rot >m swap >m %end
+%define (Str)=:    dup 8 + rot >m swap >m %end
+%define (Str.len)  0 + m> %end
+%define (Str.addr) 8 + m> %end
+struct Str
+    field len       int end
+    field addr char ptr end
+end
+
+func file_path_to_memory_pointer ( file_path char ptr ) # => Str
+    var fd int in
+    var file_stat stat in
+    alloc buffer 256 end
+
+    @fd file_path open_file :=
+    fd buffer get_fstat
+    256 buffer @file_stat memcopy
+
+    file_stat.st_size # len
+    LINUX_mmap file_path file_stat.st_size PROT_READ MAP_PRIVATE fd 0 sys6 # addr
+end
+
+func chomp_line ( s Str ptr )
+    var line.len int in @line.len 0 :=
+    while 
+        s (Str.addr) line.len + as_char '\n' != 
+        s (Str.addr) line.len + as_char   0  != and 
+    do
+        @line.len inc
+    done
+    line.len s (Str.addr)
+end
+
+var input Str in
+     "../inputs/05.txt" (addr) file_path_to_memory_pointer 
+     @input (Str)=:
+
+func count_vowels ( s Str ptr )
+    var i  int in @i 0 :=
+    var c char in
+    var res int in @res 0 :=
+    while i s (Str.len) < do
+        @c s (Str.addr) i + as_char :=
+        if 
+            c 'a' =   
+            c 'e' = or
+            c 'i' = or
+            c 'o' = or
+            c 'u' = or
+        then
+            @res inc
+        end
+        @i inc
+    done
+    res
+end
+
+func count_double_letters ( s Str ptr )
+    var i  int in @i 1 :=
+    var c char in
+    var prev_c char in
+    var res int in @res 0 :=
+    while i s (Str.len) < do
+        @c      s (Str.addr) i +     as_char :=
+        @prev_c s (Str.addr) i + 1 - as_char :=
+        if c prev_c = then
+            @res inc
+        end
+        @i inc
+    done
+    res
+end
+
+func does_not_contain_unwanted ( s Str ptr )
+    var i  int in @i 1 :=
+    var a char in
+    var b char in
+    while i s (Str.len) < do
+        @a s (Str.addr) i + 1 - as_char :=
+        @b s (Str.addr) i +     as_char :=
+        if 
+            a 'a' = b 'b' = and
+            a 'c' = b 'd' = and or
+            a 'x' = b 'y' = and or
+            a 'p' = b 'q' = and or
+        then
+            false
+            return
+        end
+        @i inc
+    done
+    true
+end
+
+func is_nice_part1 ( s Str ptr )
+    if 
+        s count_vowels 3 >=
+        s count_double_letters 1 >= and
+        s does_not_contain_unwanted and
+    then
+        true
+    else
+        false
+    end
+end
+
+#
+func has_double_pair ( s Str ptr )
+    var i  int in @i 0 :=
+    var a char in var b char in
+    var c char in var d char in
+    while i s (Str.len) 3 - < do
+        @a s (Str.addr) i + 0 + (8)> :=
+        @b s (Str.addr) i + 1 + (8)> :=
+        var j int in @j i 2 + :=
+        while j 1 + s (Str.len) < do
+            @c s (Str.addr) j + 0 + (8)> :=
+            @d s (Str.addr) j + 1 + (8)> :=
+            if a c = b d = and then
+                true
+                return
+            end
+            @j inc
+        done
+        @i inc
+    done
+    false
+end
+
+func pair_with_one_letter_between ( s Str ptr )
+    var i  int in @i 0 :=
+    var a char in var b char in
+    while i s (Str.len) 2 - < do
+        @a s (Str.addr) i + 0 + (8)> :=
+        @b s (Str.addr) i + 2 + (8)> :=
+        if a b = then
+            true
+            return
+        end
+        @i inc
+    done
+    false
+end
+
+func is_nice_part2 ( s Str ptr )
+    if 
+        s pair_with_one_letter_between
+        s has_double_pair              and
+    then
+        true
+    else
+        false
+    end
+end
+
+var line Str in
+
+var count_part1 int in @count_part1 0 :=
+var count_part2 int in @count_part2 0 :=
+
+while true do
+
+    @input chomp_line @line (Str)=:
+    if line.len 0 = then break end
+
+    if @line is_nice_part1 then @count_part1 count_part1 1 + := end
+    if @line is_nice_part2 then @count_part2 count_part2 1 + := end
+    
+    @input.addr input.addr line.len + 1 + := 
+    @input.len  input.len  line.len -     :=
+   
+done
+
+"Part 1: " print count_part1 put "\n" print
+"Part 2: " print count_part2 put

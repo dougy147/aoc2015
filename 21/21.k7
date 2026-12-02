@@ -1,0 +1,449 @@
+import "linux"
+import "ctypes"
+import "memory"
+import "io"
+
+%define inc dup ! 1 + := %end
+%define dec dup ! 1 - := %end
+%define as_char (8)>     %end
+%define sizeof(int) 8    %end
+%define println print "\n" print %end
+%define putln   put   "\n" print %end
+
+func file_path_to_memory_pointer ( file_path char ptr ) # => Str
+    var fd int in
+    var file_stat stat in
+    alloc buffer 256 end
+
+    @fd file_path open_file :=
+        fd buffer get_fstat
+
+    if fd 0 < then "could not open file: " print file_path str_len file_path println 1 exit end
+
+    256 buffer @file_stat memcopy
+
+    file_stat.st_size # len
+    LINUX_mmap file_path file_stat.st_size PROT_READ MAP_PRIVATE fd 0 sys6 # addr
+end
+
+func chomp_line ( s.len int , s.addr ptr )
+    var line.len int in @line.len 0 :=
+    while 
+        s.addr line.len + as_char '\n' != 
+        s.addr line.len + as_char   0  != and 
+    do
+        @line.len inc
+    done
+    line.len s.addr
+end
+
+func chomp_word ( s.len int , s.addr char ptr )
+    var word.len int in @word.len 0 :=
+    while 
+        s.addr word.len + as_char ' '  != 
+        s.addr word.len + as_char '\n' != and
+        s.addr word.len + as_char   0  != and 
+    do
+        @word.len inc
+    done
+    word.len s.addr
+end
+
+func trim ( word.len int , word.addr char ptr )
+
+    var i int in @i 0 :=
+    while word.addr i + as_char ' ' = word.addr i + as_char '\n' = or word.len 0 > and do
+        @word.len dec
+        @word.addr inc
+        @i inc
+    done
+    
+    var i int in @i word.len 1 - :=
+    while word.addr i + as_char ' ' = word.addr i + as_char '\n' = or word.len 0 > and do
+        @word.len dec
+        @i dec
+    done
+
+    word.len word.addr
+end
+
+func is_integer ( n.len int , n.addr char ptr )
+    while n.len 0 > do
+        @n.len dec
+        if 
+            '0' n.addr n.len + as_char <=
+            n.addr n.len + as_char '9' <= and not
+        then
+            false
+            return
+        end
+    done
+    true
+end
+
+func is_digit ( c char )
+    if '0' c <= c '9' <= and then true else false end
+end
+
+func special_trim ( word.len int , word.addr char ptr ) # NOTE: returns trimmed size
+    # good trim that keeps track of the trimmed size
+    var trimmed int in @trimmed 0 :=
+
+    var i int in @i 0 :=
+    while word.addr i + as_char ' ' = word.addr i + as_char '\n' = or word.len 0 > and do
+        @word.len dec
+        @word.addr inc
+        @i inc
+        @trimmed inc
+    done
+    
+    var i int in @i word.len 1 - :=
+    while word.addr i + as_char ' ' = word.addr i + as_char '\n' = or word.len 0 > and do
+        @word.len dec
+        @i dec
+        @trimmed inc
+    done
+
+    trimmed word.len word.addr
+end
+
+func special_chomp_word ( s.len int , s.addr char ptr )
+    var chomped int in @chomped 0 :=
+    var word.len int in @word.len 0 :=
+    while 
+        s.addr word.len + as_char ' '  != 
+        s.addr word.len + as_char ','  != and
+        s.addr word.len + as_char ':'  != and
+        s.addr word.len + as_char '\n' != and
+        s.addr word.len + as_char   0  != and 
+    do
+        @word.len inc
+        @chomped inc
+    done
+    chomped word.len s.addr
+end
+
+func array_allocate ( nb_elems int , elem_size int )
+    LINUX_mmap 0 elem_size nb_elems * PROT_READ PROT_WRITE | MAP_PRIVATE MAP_ANONYMOUS | 0 1 - 0 sys6 # addr
+    if dup 0 < then "error allocating array" print 1 exit end
+end
+
+func array_deallocate ( array ptr , nb_elems int , elem_size int )
+    LINUX_munmap array nb_elems elem_size * sys2
+    if 0 < then "error deallocating array" print 1 exit end
+end
+
+func array_clone ( array ptr , nb_elems int , elem_size int )
+    var array.clone ptr in 
+        @array.clone nb_elems array_allocate :=
+
+    nb_elems elem_size * array array.clone memcopy
+    array.clone
+end
+
+func print_array ( array ptr , nb_elems int , elem_size int )
+    var i int in @i 0 :=
+    while i nb_elems < do
+        i elem_size * array + m> put " " print
+        @i inc
+    done
+    "=============\n" print
+end
+
+struct Player
+    field hit    int end
+    field damage int end
+    field armor  int end
+end
+
+var boss Player in
+
+func parse_input ( input.len int , input.addr char ptr )
+
+    var line.addr char ptr in
+    var line.len int in
+    var word.addr char ptr in
+    var word.len int in
+
+    # process each line...
+    while input.len 0 > do
+        input.len input.addr chomp_line @line.addr =: @line.len =:
+        
+        if line.len 0 = then break end
+        
+        @input.addr input.addr line.len + 1 + :=
+        @input.len  input.len  line.len - :=
+
+        # process each word...
+        while line.len 0 > do
+            
+            %define get_next_word
+
+                line.len line.addr trim               @line.addr =: @line.len =:
+                line.len line.addr chomp_word @word.addr =: @word.len =:
+
+                @line.addr line.addr word.len + 1 +  :=
+                @line.len  line.len  word.len -  :=
+            %end
+
+            %define print_word "<" print word.len word.addr print ">\n" print %end
+
+            get_next_word
+
+            if word.len word.addr "Hit" str_cmp then
+                continue
+            elif word.len word.addr "Points:" str_cmp then
+                get_next_word
+                @boss.hit word.len word.addr str_to_int :=
+
+            elif word.len word.addr "Damage:" str_cmp then
+                get_next_word
+                @boss.damage word.len word.addr str_to_int :=
+
+            elif word.len word.addr "Armor:" str_cmp then
+                get_next_word
+                @boss.armor word.len word.addr str_to_int :=
+            end
+        done
+
+    done
+
+end
+
+struct Weapon # to attack lol
+    field name.len int end 
+    field name.addr char ptr end
+    field cost   int end
+    field damage int end
+    field armor  int end
+end
+%define sizeof(Weapon) 40 %end
+
+struct Armor # for defense
+    field name.len int end 
+    field name.addr char ptr end
+    field cost   int end
+    field damage int end
+    field armor  int end
+end
+%define sizeof(Armor) 40 %end
+
+struct Ring # to cause more damage
+    field name.len int end 
+    field name.addr char ptr end
+    field cost   int end
+    field damage int end
+    field armor  int end
+end
+%define sizeof(Ring) 40 %end
+
+# -------------------------------
+#          Weapons
+# -------------------------------
+var Weapons[] ptr in @Weapons[] 5 sizeof(Weapon) array_allocate :=
+var Weapons[].count int in @Weapons[].count 0 :=
+# -------------------------------
+  "Dagger"        8     4       0
+  "Shortsword"   10     5       0
+  "Warhammer"    25     6       0
+  "Longsword"    40     7       0
+  "Greataxe"     74     8       0
+# -------------------------------
+    var w Weapon in
+    while Weapons[].count 5 < do
+        @w.armor     =:
+        @w.damage    =:
+        @w.cost      =:
+        @w.name.addr =:
+        @w.name.len  =:
+        sizeof(Weapon) @w 5 Weapons[].count - 1 - sizeof(Weapon) * Weapons[] + memcopy 
+        @Weapons[].count inc
+    done
+
+# -------------------------------
+#           Armors
+# -------------------------------
+var Armors[]  ptr in @Armors[]  5 sizeof(Armor)  array_allocate :=
+var Armors[].count int in @Armors[].count 0 :=
+# -------------------------------
+  "Leather"      13     0       1
+  "Chainmail"    31     0       2
+  "Splintmail"   53     0       3
+  "Bandedmail"   75     0       4
+  "Platemail"   102     0       5
+# -------------------------------
+    var a Armor in
+    while Armors[].count 5 < do
+        @a.armor     =:
+        @a.damage    =:
+        @a.cost      =:
+        @a.name.addr =:
+        @a.name.len  =:
+        sizeof(Armor) @a 5 Armors[].count - 1 - sizeof(Armor) * Armors[] + memcopy 
+        @Armors[].count inc
+    done
+
+# -------------------------------
+#           Rings
+# -------------------------------
+var Rings[]   ptr in @Rings[]   6 sizeof(Ring)   array_allocate :=
+var Rings[].count int in @Rings[].count 0 :=
+# -------------------------------
+  "Damage +1"    25     1       0
+  "Damage +2"    50     2       0
+  "Damage +3"   100     3       0
+  "Defense +1"   20     0       1
+  "Defense +2"   40     0       2
+  "Defense +3"   80     0       3
+# -------------------------------
+
+    var r Ring in
+    while Rings[].count 6 < do
+        @r.armor     =:
+        @r.damage    =:
+        @r.cost      =:
+        @r.name.addr =:
+        @r.name.len  =:
+        sizeof(Ring) @r 6 Rings[].count - 1 - sizeof(Ring) * Rings[] + memcopy 
+        @Rings[].count inc
+    done
+
+var me Player in
+    @me.hit  100 :=
+    @me.damage 0 :=
+    @me.armor  0 :=
+
+var min_cost int in @min_cost 999999999 :=
+var max_cost int in @max_cost 0 1 - :=
+
+func fight ( hit int , cost int , damage int , armor int )
+    var player_turn bool in @player_turn true :=
+
+    var current_me   Player in
+        @current_me.hit    hit    :=
+        @current_me.damage damage :=
+        @current_me.armor  armor  :=
+
+    var current_boss Player in
+        @current_boss.hit    boss.hit    :=
+        @current_boss.damage boss.damage :=
+        @current_boss.armor  boss.armor  :=
+
+    while current_me.hit 0 > current_boss.hit 0 > and do
+
+        if player_turn then
+            @player_turn false :=
+            
+            var boss_loss int in
+                @boss_loss current_me.damage current_boss.armor - :=
+                if boss_loss 0 <= then
+                    @boss_loss 1 :=
+                end
+
+            @current_boss.hit current_boss.hit boss_loss - :=
+        else
+            @player_turn true :=
+            
+            var me_loss int in
+                @me_loss current_boss.damage current_me.armor - :=
+                if me_loss 0 <= then
+                    @me_loss 1 :=
+                end
+
+            @current_me.hit current_me.hit me_loss - :=
+        end
+        
+    done
+
+    if current_me.hit 0 <= then
+        # GAMEOVER
+        if cost max_cost > then
+            @max_cost cost :=
+        end
+    else
+        # YOUWIN
+        if cost min_cost < then
+            @min_cost cost :=
+        end
+    end
+end
+
+func equip ( hit int , cost int , damage int , armor int )
+    hit cost damage armor equip_weapon
+end
+
+func equip_weapon ( hit int , cost int , damage int , armor int )
+    var w Weapon in
+    var i int in @i 0 :=
+    while i Weapons[].count < do
+        sizeof(Weapon) i sizeof(Weapon) * Weapons[] + @w memcopy
+        hit w.cost cost + w.damage damage + w.armor armor + fight # fight immediately
+        hit w.cost cost + w.damage damage + w.armor armor + equip_armor # get an armor (optional)
+        hit w.cost cost + w.damage damage + w.armor armor + equip_ring  # get a ring (optional)
+        @i inc
+    done
+end
+
+func equip_armor ( hit int , cost int , damage int , armor int )
+    var a Armor in
+    var i int in @i 0 :=
+    while i Armors[].count < do
+        sizeof(Armor) i sizeof(Armor) * Armors[] + @a memcopy
+        hit a.cost cost + a.damage damage + a.armor armor + fight # fight immediately
+        hit a.cost cost + a.damage damage + a.armor armor + equip_ring  # get a ring (optional)
+        @i inc
+    done
+end
+
+func equip_ring ( hit int , cost int , damage int , armor int )
+    var r1 Ring in
+    var i int in @i 0 :=
+    # single ring
+    while i Rings[].count < do
+        sizeof(Ring) i sizeof(Ring) * Rings[] + @r1 memcopy
+        hit r1.cost cost + r1.damage damage + r1.armor armor + fight # fight immediately
+        @i inc
+    done
+    # double ring
+    @i 0 :=
+    var j int in
+    var r2 Ring in
+    while i Rings[].count 1 - < do
+        @j i 1 + :=
+        sizeof(Ring) i sizeof(Ring) * Rings[] + @r1 memcopy
+        while j Rings[].count < do
+            sizeof(Ring) j sizeof(Ring) * Rings[] + @r2 memcopy
+                hit
+                r1.cost   r2.cost   + cost   + 
+                r1.damage r2.damage + damage + 
+                r1.armor  r2.armor  + armor  + fight # fight immediately
+            @j inc
+        done
+        @i inc
+    done
+end
+
+func part1
+    me.hit 0 me.damage me.armor equip_weapon
+    min_cost
+end
+
+func part2
+    max_cost
+end
+
+var input.addr char ptr in
+var input.len  int in
+     "../inputs/21.txt" swap drop file_path_to_memory_pointer 
+     #"../inputs/sample-21.txt"  swap drop file_path_to_memory_pointer 
+     @input.addr =: @input.len =:
+
+var part1_res int in
+var part2_res int in
+
+input.len input.addr parse_input
+@part1_res part1 :=
+@part2_res part2 :=
+
+"Part 1: " print part1_res put "\n" print
+"Part 2: " print part2_res put "\n" print

@@ -1,0 +1,75 @@
+import "linux"
+import "ctypes"
+import "memory"
+import "io"
+
+%define inc dup ! 1 + := %end
+%define dec dup ! 1 - := %end
+%define as_char (8)>     %end
+%define sizeof(int) 8    %end
+%define println print "\n" print %end
+%define putln   put   "\n" print %end
+
+func file_path_to_memory_pointer ( file_path char ptr ) # => Str
+    var fd int in
+    var file_stat stat in
+    alloc buffer 256 end
+
+    @fd file_path open_file :=
+        fd buffer get_fstat
+
+    if fd 0 < then "could not open file: " print file_path str_len file_path println 1 exit end
+
+    256 buffer @file_stat memcopy
+
+    file_stat.st_size # len
+    LINUX_mmap file_path file_stat.st_size PROT_READ MAP_PRIVATE fd 0 sys6 # addr
+end
+
+var input.addr char ptr in
+var input.len  int in
+     "../inputs/01.txt" swap drop file_path_to_memory_pointer 
+     #"../inputs/sample-01.txt"  swap drop file_path_to_memory_pointer 
+     @input.addr =: @input.len =:
+
+func part1
+    var floor int in 
+    @floor 0 :=
+    var i int in @i 0 :=
+    while i input.len < do
+        if i input.addr + as_char '(' = then
+            @floor inc
+        elif i input.addr + as_char ')' = then
+            @floor dec
+        end
+        @i inc
+    done
+    floor
+end
+
+func part2
+    var floor int in 
+    @floor 0 :=
+    var i int in @i 0 :=
+    while i input.len < do
+        if i input.addr + as_char '(' = then
+            @floor inc
+        elif i input.addr + as_char ')' = then
+            @floor dec
+        end
+        @i inc
+        if floor 0 < then
+            break
+        end
+    done
+    i
+end
+
+var part1_res int in
+var part2_res int in
+
+@part1_res part1 :=
+@part2_res part2 :=
+
+"Part 1: " print part1_res put "\n" print
+"Part 2: " print part2_res put "\n" print

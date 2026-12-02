@@ -1,0 +1,254 @@
+import "linux"
+import "ctypes"
+import "memory"
+import "io"
+
+%define inc dup ! 1 + := %end
+%define (addr) swap drop %end
+%define (len) drop %end
+%define as_char (8)> %end
+
+%define (Str):=    rot dup 8 + rot >m swap >m %end
+%define (Str)=:    dup 8 + rot >m swap >m %end
+%define (Str.len)  0 + m> %end
+%define (Str.addr) 8 + m> %end
+struct Str
+    field len       int end
+    field addr char ptr end
+end
+
+func file_path_to_memory_pointer ( file_path char ptr ) # => Str
+    var fd int in
+    var file_stat stat in
+    alloc buffer 256 end
+
+    @fd file_path open_file :=
+    fd buffer get_fstat
+    256 buffer @file_stat memcopy
+
+    file_stat.st_size # len
+    LINUX_mmap file_path file_stat.st_size PROT_READ MAP_PRIVATE fd 0 sys6 # addr
+end
+
+func chomp_line ( s Str ptr )
+    var line.len int in @line.len 0 :=
+    while 
+        s (Str.addr) line.len + as_char '\n' != 
+        s (Str.addr) line.len + as_char   0  != and 
+    do
+        @line.len inc
+    done
+    line.len s (Str.addr)
+end
+
+var input Str in
+     "../inputs/06.txt" (addr) file_path_to_memory_pointer 
+     #"../inputs/sample-06.txt" (addr) file_path_to_memory_pointer 
+     @input (Str)=:
+
+func extract_line_instructions ( line Str ptr ) # instrcutino_type x1 y1 x2 y2
+
+    var instr  int in
+    var offset int in @offset 0 :=
+
+    if 8 line (Str.addr) offset + "turn on " str_cmp then
+        @instr ON :=
+        @offset offset 8 + :=
+    elif 9 line (Str.addr) offset + "turn off " str_cmp then
+        @instr OFF :=
+        @offset offset 9 + :=
+    elif 7 line (Str.addr) offset + "toggle " str_cmp then
+        @instr TOGGLE :=
+        @offset offset 7 + :=
+    else
+        "unknown instr" print 1 exit
+    end
+  
+    # x1
+    var x1 Str in 
+        @x1.addr line (Str.addr) offset + :=
+        @x1.len 0 :=
+
+    while line (Str.addr) offset + as_char ',' != do
+        @x1.len inc
+        @offset inc
+    done
+
+    if line (Str.addr) offset + as_char ',' != then
+        "expected ','" print 1 exit
+    end
+    @offset inc
+
+    # y1
+    var y1 Str in 
+        @y1.addr line (Str.addr) offset + :=
+        @y1.len 0 :=
+
+    while line (Str.addr) offset + as_char ' ' != do
+        @y1.len inc
+        @offset inc
+    done
+
+    # expect " through "
+    if 9 line (Str.addr) offset + " through " str_cmp not then
+        "expected through" print 1 exit
+    end
+    @offset offset 9 + :=
+
+    # x2
+    var x2 Str in 
+        @x2.addr line (Str.addr) offset + :=
+        @x2.len 0 :=
+
+    while line (Str.addr) offset + as_char ',' != do
+        @x2.len inc
+        @offset inc
+    done
+
+    if line (Str.addr) offset + as_char ',' != then
+        "expected ','" print 2 exit
+    end
+    @offset inc
+
+    # y2
+    var y2 Str in 
+        @y2.addr line (Str.addr) offset + :=
+        @y2.len line (Str.addr) line (Str.len) + line (Str.addr) offset + - :=
+
+    instr
+    x1.len x1.addr str_to_int
+    y1.len y1.addr str_to_int
+    x2.len x2.addr str_to_int
+    y2.len y2.addr str_to_int
+end
+
+func execute_action_part1 ( instr int , x1 int , y1 int , x2 int , y2 int , grid ptr )
+    var i int in
+
+    while x1 x2 <= do
+        @i y1 :=
+        while i y2 <= do
+            var light_state int in
+                grid 8 i 1000 * x1 + * + m> # get light state
+                @light_state =:
+    
+            if   instr       OFF = then grid i 1000 * x1 + 8 * + 0 >m
+            elif instr        ON = then grid i 1000 * x1 + 8 * + 1 >m
+            elif light_state  ON = then grid i 1000 * x1 + 8 * + 0 >m
+            elif light_state OFF = then grid i 1000 * x1 + 8 * + 1 >m
+            end
+
+            @i inc
+        done
+        @x1 inc
+    done
+
+end
+
+func execute_action_part2 ( instr int , x1 int , y1 int , x2 int , y2 int , grid ptr )
+    var i int in
+    
+    %define loc grid i 1000 * x1 + 8 * + %end # location
+
+    while x1 x2 <= do
+        @i y1 :=
+        while i y2 <= do
+
+            if   loc m> 0 > instr OFF = and then loc loc m> 1 - >m
+            elif instr ON =                 then loc loc m> 1 + >m
+            elif instr TOGGLE =             then loc loc m> 2 + >m
+            end
+
+            @i inc
+        done
+        @x1 inc
+    done
+
+end
+
+enum # instructions
+    OFF # default
+    ON
+    TOGGLE
+end
+
+func part1 ( INPUT Str ptr )
+
+    var input Str in
+        16 INPUT @input memcopy
+
+    var line Str in
+    # Part 1
+    while input.len 0 > do
+        @input chomp_line @line (Str)=:
+        
+        if line.len 0 = then break end
+        
+        @line 
+            extract_line_instructions
+        lights_grid
+            execute_action_part1
+    
+        @input.addr input.addr line.len + 1 + :=
+        @input.len  input.len  line.len - :=
+    done
+    
+    # count turned on
+    var count_part1 int in @count_part1 0 :=
+    var i int in @i 0 :=
+    while i 1000000 < do
+        if lights_grid 8 i * + m> ON = then
+            @count_part1 inc
+        end
+        @i inc
+    done
+    
+    count_part1
+end
+
+func part2 ( INPUT Str ptr )
+
+    var input Str in
+        16 INPUT @input memcopy
+
+    var line Str in
+
+    # Part 2
+    while input.len 0 > do
+        @input chomp_line @line (Str)=:
+        
+        if line.len 0 = then break end
+        
+        @line 
+            extract_line_instructions
+        lights_grid
+            execute_action_part2
+    
+        @input.addr input.addr line.len + 1 + :=
+        @input.len  input.len  line.len - :=
+    done
+    
+    # count turned on
+    var count_part2 int in @count_part2 0 :=
+    var i int in @i 0 :=
+    while i 1000000 < do
+        @count_part2 count_part2 lights_grid 8 i * + m> + :=
+        @i inc
+    done
+    
+    count_part2
+end
+
+alloc lights_grid int 1000000 * end
+
+@input part1
+"Part 1: " print put "\n" print
+
+var i int in @i 0 :=
+while i 1000000 < do
+    lights_grid 8 i * + OFF >m
+    @i inc
+done
+
+@input part2
+"Part 2: " print put "\n" print

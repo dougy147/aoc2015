@@ -1,0 +1,397 @@
+import "linux"
+import "ctypes"
+import "memory"
+import "io"
+
+%define inc dup ! 1 + := %end
+%define dec dup ! 1 - := %end
+%define as_char (8)>     %end
+%define sizeof(int) 8    %end
+%define println print "\n" print %end
+%define putln   put   "\n" print %end
+%define { %end %define } %end
+
+func file_path_to_memory_pointer ( file_path char ptr ) # => Str
+    var fd int in
+    var file_stat stat in
+    alloc buffer 256 end
+
+    @fd file_path open_file :=
+    fd buffer get_fstat
+    256 buffer @file_stat memcopy
+
+    file_stat.st_size # len
+    LINUX_mmap file_path file_stat.st_size PROT_READ MAP_PRIVATE fd 0 sys6 # addr
+end
+
+func chomp_line ( s.len int , s.addr ptr )
+    var line.len int in @line.len 0 :=
+    while 
+        s.addr line.len + as_char '\n' != 
+        s.addr line.len + as_char   0  != and 
+    do
+        @line.len inc
+    done
+    line.len s.addr
+end
+
+func chomp_word ( s.len int , s.addr char ptr )
+    var word.len int in @word.len 0 :=
+    while 
+        s.addr word.len + as_char ' '  != 
+        s.addr word.len + as_char '\n' != and
+        s.addr word.len + as_char   0  != and 
+    do
+        @word.len inc
+    done
+    word.len s.addr
+end
+
+func trim ( word.len int , word.addr char ptr )
+
+    var i int in @i 0 :=
+    while word.addr i + as_char ' ' = word.addr i + as_char '\n' = or word.len 0 > and do
+        @word.len dec
+        @word.addr inc
+        @i inc
+    done
+    
+    var i int in @i word.len 1 - :=
+    while word.addr i + as_char ' ' = word.addr i + as_char '\n' = or word.len 0 > and do
+        @word.len dec
+        @i dec
+    done
+
+    word.len word.addr
+end
+
+func is_integer ( n.len int , n.addr char ptr )
+    while n.len 0 > do
+        @n.len dec
+        if 
+            '0' n.addr n.len + as_char <=
+            n.addr n.len + as_char '9' <= and not
+        then
+            false
+            return
+        end
+    done
+    true
+end
+
+func is_digit ( c char )
+    if '0' c <= c '9' <= and then true else false end
+end
+
+func special_trim ( word.len int , word.addr char ptr ) # NOTE: returns trimmed size
+    # good trim that keeps track of the trimmed size
+    var trimmed int in @trimmed 0 :=
+
+    var i int in @i 0 :=
+    while word.addr i + as_char ' ' = word.addr i + as_char '\n' = or word.len 0 > and do
+        @word.len dec
+        @word.addr inc
+        @i inc
+        @trimmed inc
+    done
+    
+    var i int in @i word.len 1 - :=
+    while word.addr i + as_char ' ' = word.addr i + as_char '\n' = or word.len 0 > and do
+        @word.len dec
+        @i dec
+        @trimmed inc
+    done
+
+    trimmed word.len word.addr
+end
+
+func special_chomp_word ( s.len int , s.addr char ptr )
+    var chomped int in @chomped 0 :=
+    var word.len int in @word.len 0 :=
+    while 
+        s.addr word.len + as_char ' '  != 
+        s.addr word.len + as_char ','  != and
+        s.addr word.len + as_char ':'  != and
+        s.addr word.len + as_char '\n' != and
+        s.addr word.len + as_char   0  != and 
+    do
+        @word.len inc
+        @chomped inc
+    done
+    chomped word.len s.addr
+end
+
+%define ROWCOL 100 %end
+
+alloc InitialGrid[] sizeof(int) ROWCOL * ROWCOL * end
+
+alloc Grid[]     sizeof(int) ROWCOL * ROWCOL * end
+var   Grid[].count int in @Grid[].count 0 :=
+
+alloc NextGrid[] sizeof(int) ROWCOL * ROWCOL * end
+
+
+func parse_input ( input.len int , input.addr char ptr )
+
+    var line.addr char ptr in
+    var line.len int in
+
+    var row int in @row 0 :=
+    var col int in @col 0 :=
+
+    # process each line...
+    while input.len 0 > do
+        input.len input.addr chomp_line @line.addr =: @line.len =:
+
+        
+        if line.len 0 = then break end
+        
+        @input.addr input.addr line.len + 1 + :=
+        @input.len  input.len  line.len - :=
+
+        @col 0 :=
+
+        while line.len 0 > do
+            if line.addr as_char '#' = then
+                # light on
+                row ROWCOL * col + sizeof(int) * Grid[] + 1 >m
+            elif line.addr as_char '.' = then
+                # light off
+                row ROWCOL * col + sizeof(int) * Grid[] + 0 >m
+            end
+            
+            @col inc
+            @Grid[].count inc
+
+            @line.addr inc
+            @line.len  dec
+        done
+
+        @row inc
+    done
+    sizeof(int) ROWCOL * ROWCOL * Grid[] InitialGrid[] memcopy # backup for part2
+end
+
+func array_allocate ( nb_elems int , elem_size int )
+    LINUX_mmap 0 elem_size nb_elems * PROT_READ PROT_WRITE | MAP_PRIVATE MAP_ANONYMOUS | 0 1 - 0 sys6 # addr
+    if dup 0 < then "error allocating array" print 1 exit end
+end
+
+func array_deallocate ( array ptr , nb_elems int , elem_size int )
+    LINUX_munmap array nb_elems elem_size * sys2
+    if 0 < then "error deallocating array" print 1 exit end
+end
+
+func array_clone ( array ptr , nb_elems int , elem_size int )
+    var array.clone ptr in 
+        @array.clone nb_elems array_allocate :=
+
+    nb_elems elem_size * array array.clone memcopy
+    array.clone
+end
+
+func print_array ( array ptr , nb_elems int , elem_size int )
+    var i int in @i 0 :=
+    while i nb_elems < do
+        i elem_size * array + m> put " " print
+        @i inc
+    done
+    "=============\n" print
+end
+
+func count_neighbors_on ( index int )
+
+    # 6
+    # ......
+    # ......
+    
+    var row int in @row index ROWCOL /   :=
+    var col int in @col index ROWCOL mod :=
+
+    # prev_row_neighbors
+    var n0 int in 
+        if { row 1 - 0 >= } { col 1 - 0 >= } and
+            then row 1 - ROWCOL * col 1 - + sizeof(int) * Grid[] + m>
+            else 0
+        end
+        @n0 =:
+
+    var n1 int in 
+        if { row 1 - 0 >= }
+            then row 1 - ROWCOL * col 0 + + sizeof(int) * Grid[] + m>
+            else 0
+        end
+        @n1 =:
+
+    var n2 int in 
+        if { row 1 - 0 >= } { col 1 + ROWCOL < } and
+            then row 1 - ROWCOL * col 1 + + sizeof(int) * Grid[] + m>
+            else 0
+        end
+        @n2 =:
+    
+    # current_row_neighbors
+    var n3 int in 
+        if { col 1 - 0 >= }
+            then row 0 + ROWCOL * col 1 - + sizeof(int) * Grid[] + m>
+            else 0
+        end
+        @n3 =:
+
+    var n4 int in 
+        if { col 1 + ROWCOL < }
+            then row 0 + ROWCOL * col 1 + + sizeof(int) * Grid[] + m>
+            else 0
+        end
+        @n4 =:
+    
+    # next_row_neighbors
+    var n5 int in 
+        if { row 1 + ROWCOL < } { col 1 - 0 >= } and
+            then row 1 + ROWCOL * col 1 - + sizeof(int) * Grid[] + m>
+            else 0
+        end
+        @n5 =:
+
+    var n6 int in 
+        if { row 1 + ROWCOL < }
+            then row 1 + ROWCOL * col 0 + + sizeof(int) * Grid[] + m>
+            else 0
+        end
+        @n6 =:
+
+    var n7 int in 
+        if { row 1 + ROWCOL < } { col 1 + ROWCOL < } and
+            then row 1 + ROWCOL * col 1 + + sizeof(int) * Grid[] + m>
+            else 0
+        end
+        @n7 =:
+
+    n0 n1 + n2 + n3 + n4 + n5 + n6 + n7 +
+
+end
+
+func next_step
+    var i int in @i 0 :=
+    var n int in @n 0 := # neighbors count
+    var s int in @s 0 := # state
+
+    while i Grid[].count < do
+
+        @s i sizeof(int) * Grid[] + m> :=
+
+        @n i count_neighbors_on :=
+
+        if { s 0 = } { n 3 = } and then
+            i sizeof(int) * NextGrid[] + 1 >m # turn it on
+        elif { s 1 = } { n 2 = n 3 = or not } and then
+            i sizeof(int) * NextGrid[] + 0 >m # turn it off
+        else
+            i sizeof(int) * NextGrid[] + s >m # keep same
+        end
+
+        @i inc
+    done
+
+    sizeof(int) ROWCOL * ROWCOL * NextGrid[] Grid[] memcopy
+end
+
+func next_step_part2
+    var i int in @i 0 :=
+    var n int in @n 0 := # neighbors count
+    var s int in @s 0 := # state
+
+    while i Grid[].count < do
+
+        if 
+            i 0          ROWCOL * 0          + =
+            i 0          ROWCOL * ROWCOL 1 - + = or
+            i ROWCOL 1 - ROWCOL * 0          + = or
+            i ROWCOL 1 - ROWCOL * ROWCOL 1 - + = or
+        then
+            # a corner stays on
+            i sizeof(int) * NextGrid[] + 1 >m # keep on!
+
+        else
+            @s i sizeof(int) * Grid[] + m> :=
+
+            @n i count_neighbors_on :=
+
+            if { s 0 = } { n 3 = } and then
+                i sizeof(int) * NextGrid[] + 1 >m # turn it on
+            elif { s 1 = } { n 2 = n 3 = or not } and then
+                i sizeof(int) * NextGrid[] + 0 >m # turn it off
+            else
+                i sizeof(int) * NextGrid[] + s >m # keep same
+            end
+        end
+
+        @i inc
+    done
+
+    sizeof(int) ROWCOL * ROWCOL * NextGrid[] Grid[] memcopy
+end
+
+func count_lights_on
+    var i int in @i 0 :=
+    var count int in @count 0 :=
+    while i Grid[].count < do
+        @count count i sizeof(int) * Grid[] + m> + :=
+        @i inc
+    done
+    count
+end
+
+func print_grid
+    var i int in @i 0 :=
+    while i Grid[].count < do
+        if i 0 > i ROWCOL mod 0 = and then "\n" print end
+        if i sizeof(int) * Grid[] + m> 1 = then
+            "#" print
+        else
+            "." print
+        end
+        @i inc
+    done
+    "\n-------------\n" print
+end
+
+func part1 ( iterations int )
+    var i int in @i 0 :=
+    while i iterations < do
+        next_step
+        @i inc
+    done
+    count_lights_on
+end
+
+func part2 ( iterations int )
+    # reinitialize original grid
+    sizeof(int) ROWCOL * ROWCOL * InitialGrid[] Grid[] memcopy
+
+    var i int in @i 0 :=
+    while i iterations < do
+        next_step_part2
+        @i inc
+    done
+    count_lights_on
+end
+
+var input.addr char ptr in
+var input.len  int in
+     "../inputs/18.txt" swap drop file_path_to_memory_pointer 
+     #"../inputs/sample-18.txt"  swap drop file_path_to_memory_pointer 
+     @input.addr =: @input.len =:
+
+var part1_res int in
+var part2_res int in
+
+input.len input.addr parse_input
+
+@part1_res 100 part1 :=
+#@part1_res 4 part1 := # sample
+
+@part2_res 100 part2 :=
+
+"Part 1: " print part1_res put "\n" print
+"Part 2: " print part2_res put "\n" print
